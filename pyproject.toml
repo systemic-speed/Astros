@@ -1,17 +1,20 @@
 [project]
 name = "cytos"
 version = "0.1.0"
-description = "Add your description here"
+description = "Context-gated, collapseable parameter-efficient adaptation for Keras models"
 readme = "README.md"
 authors = [
-    { name = "Gautham", email = "kaarthikgautham@gmail.com" }
+    { name = "Gautham", email = "gautitheexplorer@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = ["keras", "numpy"]
 
-[project.scripts]
-astros = "astros:main"
+[project.optional-dependencies]
+data = ["kagglehub", "tqdm"]
 
 [build-system]
 requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "src"
