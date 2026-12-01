@@ -1,0 +1,312 @@
+{
+  "run_key": "383d5e9ebe81",
+  "seed": 42,
+  "folds": 3,
+  "fold_indices_sha256": "4b675ca2fbfadbfede54535f5b12007559432f1ce0faa07a91a510a191d92e3e",
+  "epochs": 12,
+  "batch_size": 512,
+  "learning_rate": 0.001,
+  "variants": {
+    "linear": {
+      "head": "linear"
+    },
+    "mlp": {
+      "head": "mlp",
+      "dropout": 0.2,
+      "weight_decay": 0.0001
+    },
+    "mlp_highdrop": {
+      "head": "mlp",
+      "dropout": 0.5,
+      "weight_decay": 0.0001
+    },
+    "mlp_mixup": {
+      "head": "mlp",
+      "dropout": 0.2,
+      "weight_decay": 0.0001,
+      "mixup": 0.2
+    },
+    "mlp_highwd": {
+      "head": "mlp",
+      "dropout": 0.2,
+      "weight_decay": 0.003
+    },
+    "mlp_noise": {
+      "head": "mlp",
+      "dropout": 0.2,
+      "weight_decay": 0.0001,
+      "noise": 0.05
+    },
+    "mlp_all": {
+      "head": "mlp",
+      "dropout": 0.5,
+      "weight_decay": 0.003,
+      "mixup": 0.2,
+      "noise": 0.05
+    },
+    "astro_gate": {
+      "head": "astro",
+      "kind": "gate",
+      "reg": "none"
+    },
+    "astro_slot": {
+      "head": "astro",
+      "kind": "slot",
+      "reg": "orth_entropy"
+    },
+    "astro_prototype": {
+      "head": "astro",
+      "kind": "prototype",
+      "reg": "orth_entropy"
+    },
+    "astro_ema": {
+      "head": "astro",
+      "kind": "ema",
+      "reg": "orth_entropy"
+    },
+    "astro_cross": {
+      "head": "astro",
+      "kind": "cross",
+      "reg": "orth_entropy"
+    },
+    "astro_slot_orth": {
+      "head": "astro",
+      "kind": "slot",
+      "reg": "orth"
+    },
+    "astro_slot_contrast": {
+      "head": "astro",
+      "kind": "slot",
+      "reg": "contrast"
+    },
+    "astro_slot_all": {
+      "head": "astro",
+      "kind": "slot",
+      "reg": "orth_entropy",
+      "dropout": 0.5,
+      "weight_decay": 0.003,
+      "mixup": 0.2,
+      "noise": 0.05
+    }
+  },
+  "cache_sha256": "47d2467090cd19fa302c487d9ed77f97f330f62299bbd1cfd58faa2ba364a12e",
+  "labels_sha256": "fe03fba6e540a43e186ef456ea8ba65ad881902b48850bff8fe7ea7db5e80a91",
+  "backbone": {
+    "dataset": "jessicali9530/stanford-dogs-dataset",
+    "dataset_root": "C:\\Users\\kaart\\.cache\\kagglehub\\datasets\\jessicali9530\\stanford-dogs-dataset\\versions\\2",
+    "images_root": "C:\\Users\\kaart\\.cache\\kagglehub\\datasets\\jessicali9530\\stanford-dogs-dataset\\versions\\2\\images\\Images",
+    "classes": [
+      "n02085620-Chihuahua",
+      "n02085782-Japanese_spaniel",
+      "n02085936-Maltese_dog",
+      "n02086079-Pekinese",
+      "n02086240-Shih-Tzu",
+      "n02086646-Blenheim_spaniel",
+      "n02086910-papillon",
+      "n02087046-toy_terrier",
+      "n02087394-Rhodesian_ridgeback",
+      "n02088094-Afghan_hound",
+      "n02088238-basset",
+      "n02088364-beagle",
+      "n02088466-bloodhound",
+      "n02088632-bluetick",
+      "n02089078-black-and-tan_coonhound",
+      "n02089867-Walker_hound",
+      "n02089973-English_foxhound",
+      "n02090379-redbone",
+      "n02090622-borzoi",
+      "n02090721-Irish_wolfhound",
+      "n02091032-Italian_greyhound",
+      "n02091134-whippet",
+      "n02091244-Ibizan_hound",
+      "n02091467-Norwegian_elkhound",
+      "n02091635-otterhound",
+      "n02091831-Saluki",
+      "n02092002-Scottish_deerhound",
+      "n02092339-Weimaraner",
+      "n02093256-Staffordshire_bullterrier",
+      "n02093428-American_Staffordshire_terrier",
+      "n02093647-Bedlington_terrier",
+      "n02093754-Border_terrier",
+      "n02093859-Kerry_blue_terrier",
+      "n02093991-Irish_terrier",
+      "n02094114-Norfolk_terrier",
+      "n02094258-Norwich_terrier",
+      "n02094433-Yorkshire_terrier",
+      "n02095314-wire-haired_fox_terrier",
+      "n02095570-Lakeland_terrier",
+      "n02095889-Sealyham_terrier",
+      "n02096051-Airedale",
+      "n02096177-cairn",
+      "n02096294-Australian_terrier",
+      "n02096437-Dandie_Dinmont",
+      "n02096585-Boston_bull",
+      "n02097047-miniature_schnauzer",
+      "n02097130-giant_schnauzer",
+      "n02097209-standard_schnauzer",
+      "n02097298-Scotch_terrier",
+      "n02097474-Tibetan_terrier",
+      "n02097658-silky_terrier",
+      "n02098105-soft-coated_wheaten_terrier",
+      "n02098286-West_Highland_white_terrier",
+      "n02098413-Lhasa",
+      "n02099267-flat-coated_retriever",
+      "n02099429-curly-coated_retriever",
+      "n02099601-golden_retriever",
+      "n02099712-Labrador_retriever",
+      "n02099849-Chesapeake_Bay_retriever",
+      "n02100236-German_short-haired_pointer",
+      "n02100583-vizsla",
+      "n02100735-English_setter",
+      "n02100877-Irish_setter",
+      "n02101006-Gordon_setter",
+      "n02101388-Brittany_spaniel",
+      "n02101556-clumber",
+      "n02102040-English_springer",
+      "n02102177-Welsh_springer_spaniel",
+      "n02102318-cocker_spaniel",
+      "n02102480-Sussex_spaniel",
+      "n02102973-Irish_water_spaniel",
+      "n02104029-kuvasz",
+      "n02104365-schipperke",
+      "n02105056-groenendael",
+      "n02105162-malinois",
+      "n02105251-briard",
+      "n02105412-kelpie",
+      "n02105505-komondor",
+      "n02105641-Old_English_sheepdog",
+      "n02105855-Shetland_sheepdog",
+      "n02106030-collie",
+      "n02106166-Border_collie",
+      "n02106382-Bouvier_des_Flandres",
+      "n02106550-Rottweiler",
+      "n02106662-German_shepherd",
+      "n02107142-Doberman",
+      "n02107312-miniature_pinscher",
+      "n02107574-Greater_Swiss_Mountain_dog",
+      "n02107683-Bernese_mountain_dog",
+      "n02107908-Appenzeller",
+      "n02108000-EntleBucher",
+      "n02108089-boxer",
+      "n02108422-bull_mastiff",
+      "n02108551-Tibetan_mastiff",
+      "n02108915-French_bulldog",
+      "n02109047-Great_Dane",
+      "n02109525-Saint_Bernard",
+      "n02109961-Eskimo_dog",
+      "n02110063-malamute",
+      "n02110185-Siberian_husky",
+      "n02110627-affenpinscher",
+      "n02110806-basenji",
+      "n02110958-pug",
+      "n02111129-Leonberg",
+      "n02111277-Newfoundland",
+      "n02111500-Great_Pyrenees",
+      "n02111889-Samoyed",
+      "n02112018-Pomeranian",
+      "n02112137-chow",
+      "n02112350-keeshond",
+      "n02112706-Brabancon_griffon",
+      "n02113023-Pembroke",
+      "n02113186-Cardigan",
+      "n02113624-toy_poodle",
+      "n02113712-miniature_poodle",
+      "n02113799-standard_poodle",
+      "n02113978-Mexican_hairless",
+      "n02115641-dingo",
+      "n02115913-dhole",
+      "n02116738-African_hunting_dog"
+    ],
+    "subset": {
+      "seed": 42,
+      "total_images": 20580,
+      "image_count": 16464,
+      "fraction": "80%",
+      "indices_sha256": "483371b2194491377e11b1c07599364f2f7231a5688eae568eba5ff07066f5fd",
+      "selection": "np.arange(total); np.random.seed(42); np.random.shuffle(indices); chosen = indices[:16464]",
+      "order": "classes sorted by name; images in Path.glob('*.jpg') order"
+    },
+    "image_count": 16464,
+    "labels": {
+      "file": "labels.npy",
+      "dtype": "int32",
+      "sha256": "fe03fba6e540a43e186ef456ea8ba65ad881902b48850bff8fe7ea7db5e80a91",
+      "verified_against": "C:\\Users\\kaart\\programming_stuff\\Astros\\dogs_vgg_cache\\train_labels.npy"
+    },
+    "cache": {
+      "file": "train_views_128.npy",
+      "dtype": "float16",
+      "shape": [
+        16464,
+        3,
+        1152
+      ],
+      "sha256": "47d2467090cd19fa302c487d9ed77f97f330f62299bbd1cfd58faa2ba364a12e"
+    },
+    "model": {
+      "name": "mobilenet_v3_small",
+      "weights": "IMAGENET1K_V1",
+      "weight_url": "https://download.pytorch.org/models/mobilenet_v3_small-047dcff4.pth",
+      "feature_source": "model.features only (classifier unused)"
+    },
+    "preprocessing": {
+      "input_size": [
+        128,
+        128
+      ],
+      "channel_order": "RGB",
+      "scale": 0.00392156862745098,
+      "normalization": {
+        "source": "ImageNet",
+        "mean": [
+          0.48500001430511475,
+          0.4560000002384186,
+          0.4059999883174896
+        ],
+        "std": [
+          0.2290000021457672,
+          0.2240000069141388,
+          0.22499999403953552
+        ]
+      },
+      "resampling": "PIL.Image.Resampling.BILINEAR",
+      "memory_format": "torch.channels_last",
+      "views": [
+        {
+          "index": 0,
+          "name": "resize",
+          "description": "original RGB resized to 128x128 (bilinear)"
+        },
+        {
+          "index": 1,
+          "name": "horizontal_flip",
+          "description": "horizontal flip of view 0"
+        },
+        {
+          "index": 2,
+          "name": "center_crop_90",
+          "description": "center crop 90% of original width and height, then resize to 128x128 (bilinear)",
+          "crop_fraction": 0.9
+        }
+      ],
+      "pooling": "adaptive average pool and adaptive max pool over the spatial axes, concatenated along channels",
+      "features_per_view": 1152,
+      "threads": 8,
+      "batch_size": 256,
+      "multiprocessing": false
+    },
+    "elapsed_seconds": 453.484,
+    "versions": {
+      "python": "3.14.2",
+      "torch": "2.12.0+cpu",
+      "torchvision": "0.27.0+cpu",
+      "numpy": "2.5.4"
+    }
+  },
+  "versions": {
+    "python": "3.14.2",
+    "keras": "3.15.1",
+    "numpy": "2.5.4"
+  },
+  "total_seconds": 1238.3792766999686
+}

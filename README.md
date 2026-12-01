@@ -1,170 +1,163 @@
 # CYTOS / Astros
 
-Parameter-efficient adaptation for Keras models.  `AstroMod` freezes a
-pretrained backbone and replaces selected `Dense`/`Conv` layers with an exact
-copy plus learnable context-driven gates.  After training, `collapse()` folds
-the gates back into ordinary layers so deployment needs no adapter code.
+Context-gated, collapseable parameter-efficient adaptation for Keras.
 
-## New: context-memory gating
+`AstroMod` wraps a frozen `Dense`/`Conv` layer with gates computed from a small
+context vector. Gates start at identity, so an untrained adapter is an exact
+copy of the base model. `collapse()` folds trained gates back into ordinary
+Keras layers.
 
-Setting `memory > 0` replaces the plain gate MLP with a small attention bank:
+Version 0.2 is a clean API break: the old `memory=0`, `experts=`, and
+`src.astrocyte` imports are gone. Use `cytos` and `MemorySpec`.
 
-1. The context (input summary, previous activation, or both) is projected to a
-   `hidden`-dimensional query.
-2. The query retrieves a soft mixture of `memory` learned prototype slots.
-3. Each slot stores an input gate, an output gate, and optionally a bias shift.
-4. The retrieved gates modulate the frozen layer.
+## Install
 
-All gate values start at identity (`2 * sigmoid(0) = 1`, shift `= 0`), so the
-adapted model initially behaves exactly like the original model.  `mem_reg`
-adds orthogonality between slot keys and an entropy bonus on the batch-averaged
-retrieval weights (load balancing), which discourages all examples from routing
-to a single slot.  `slot_noise > 0` initializes the slot values with small
-random noise instead of zeros; the model then starts near, not exactly at,
-identity.
-
-This is useful when one backbone must handle several regimes (tasks, domains,
-or styles): instead of training a separate adapter per regime, the model can
-learn a few reusable context slots and route between them.
+```bash
+pip install -e .            # core package
+pip install -e '.[data,torch]'  # Stanford Dogs cache builders and benchmark
+```
 
 ## Quick start
 
 ```python
 import keras as k
-from src.astrocyte import AstroMod
+from cytos import quick_adapt, quick_collapse
 
-base = k.applications.vgg16.VGG16(weights="imagenet", include_top=False)
-# ... attach a Dense head and train `base` normally ...
+base = k.Model(...)  # Functional or built Sequential model
 
-adaptive = AstroMod.adapt(
-    pre=base,
-    outputs=10,
-    task="classification",
-    target="fc2",          # layer name, index, or list of either
-    ctx="both",            # input | prev | both | grid | all
-    memory=8,              # 0 falls back to a plain gate MLP
-    mem_reg=1e-4,
-    sides="ab",
-    where="weights",
+# Adapt the last weighted layer with a slot-memory router.
+model = quick_adapt(base, outputs=120, memory="slot")
+model.fit(x_train, y_train, validation_split=0.2)
+
+# Fold the learned gates into plain layers for deployment.
+plain = quick_collapse(model, base, x_calibration[:8], fold="exact")
+```
+
+Need more control? Use the explicit API:
+
+```python
+from cytos import AdaptSpec, MemorySpec, adapt
+
+spec = AdaptSpec(
+    outputs=120,
+    target="features",              # name, index, or list
+    ctx="input",
+    memory=MemorySpec(kind="prototype", slots=8, hidden=16,
+                      prototypes=train_class_prototypes),
 )
-adaptive.fit(x_train, y_train, validation_split=0.2)
-
-# Deployable model: gates averaged/folded into normal layers.
-plain = AstroMod.collapse(adaptive, base, x_calibration)
+model = adapt(base, spec)
 ```
 
-`AstroMod.adapt()` preserves Functional graph topology (residual branches and
-layers after the head are kept) and works with built Sequential models by
-converting them to Functional form.  Only the gates and new head are
-trainable; the pretrained layers are frozen.
+`fold="exact"` uses one calibration row and is exact for that example.
+`fold="average"` averages gates over a calibration set. Post-activation output
+gates are preserved as fixed `ConstScale` layers.
 
-## Main options
+## Memory choices
 
-| Option | Meaning |
+```python
+from cytos import list_memory_kinds
+print(list_memory_kinds())  # ('gate', 'slot', 'prototype', 'ema', 'cross')
+```
+
+| Kind | Meaning |
 | --- | --- |
-| `target` | Layer index/name or list of them; defaults to last weighted layer before head |
-| `ctx` | `input`, `prev`, `both`, `grid`, `all` |
-| `sides` | `b` = output gate only, `ab` = input + output gates |
-| `where` | `weights` = gate before activation, `outputs` = gate after activation |
-| `memory` | Number of context slots; `0` uses a plain MLP gate |
-| `mem_reg` | Orthogonality/load-balancing regularisation for the slots |
-| `slot_noise` | Std of the random slot-value init; `0` keeps the exact identity start |
-| `domain` | Tie gate values across groups of channels |
-| `experts` | Older MoE-style router (mutually exclusive with `memory`) |
-| `demod` | StyleGAN-style weight demodulation (requires `where="weights"`) |
-| `side` | Additive learned bias shift |
-| `train_base` | Also fine-tune the wrapped kernel (off by default) |
+| `gate` | Plain MLP gate, no memory bank. |
+| `slot` | Softmax attention over learned random keys. |
+| `prototype` | Keys initialized from supplied data prototypes. |
+| `ema` | Keys are a running EMA of context embeddings. |
+| `cross` | Query attends over an explicit `(tokens, features)` tensor. |
 
-## Fast Stanford Dogs run
+Example overrides:
 
-`test/stanford_dogs_fast.py` reuses the rebuilt VGG `block4_pool` feature cache
-and its saved labels, pools the maps once into avg+max descriptors, and trains
-only a shallow standardized head.  The original `train_128.npy` is unreliable
-after ~1400 rows, so the runner uses `train_128_fixed.npy` instead.
-
-```bash
-python test/build_dogs_cache.py        # first-time extraction, if needed
-python test/resume_dogs_cache.py       # resume from the last completed batch
-python test/stanford_dogs_fast.py
+```python
+model = quick_adapt(
+    base,
+    outputs=120,
+    memory="prototype",
+    memory_options={"prototypes": prototypes, "slots": 8},
+    ctx="input",
+)
 ```
 
-Requirements: the Kaggle dataset and the Keras VGG16 ImageNet weights must be
-cached.  CPU-only is fine.
+For `cross`, pass `memory_options={"context_shape": (n_views, dim)}`. Tokens
+are projected once and reused for both keys and values, so memory cost scales
+with `hidden`, not raw token width.
 
-## Research harness
+Memory regularizers: `none`, `orth`, `orth_entropy`, `contrast`.
 
-`test/multi_domain.py` compares a frozen base, head-only training, full
-fine-tuning, LoRA, FiLM, the plain gate MLP and memory gating.  A backbone is
-pretrained on one domain and adapted on a mixture of four.  `--data synthetic`
-uses a different labelling rule per domain; `--data mnist` uses MNIST rotated by
-0/90/180/270 degrees.
+## Calibration check
 
-```bash
-python test/multi_domain.py --seeds 5 --epochs 30
-python test/multi_domain.py --data mnist --seeds 3 --epochs 10
+```python
+from cytos import classification_metrics, temperature_scaled_metrics
+
+metrics = classification_metrics(y_val, logits, n_classes=120)
+calibration = temperature_scaled_metrics(y_val, logits)
+print(metrics["ece"], calibration["ece_scaled"])
 ```
 
-Every trained method gets the same learning-rate search (`--lrs`), chosen on a
-held-out validation split.  It prints a line per seed and method as it runs.
-The full run needs a few GB of free RAM; a first attempt was killed by low
-system memory.
+`temperature_scaled_metrics` is a diagnostic: fit temperature on a held-out
+calibration split before using it in production.
 
-Related helpers: `AstroMod.routing()` returns the slot weights (used for the
-routing-purity metric), and `AstroMod.collapse_slots()` collapses once per
-top-routed slot and returns the per-slot plain models plus a router function.
+## Stanford Dogs benchmark
 
-### Results so far (preliminary)
+The cached 80% subset is used unchanged. Cache shape is `(16464, 3, 1152)`:
+three MobileNetV3-Small views per image at 128 px (base, flip, 90% center crop),
+each avg+max pooled.
 
-The tuned, validation-selected run above was started but never completed.  The
-numbers below come from earlier runs in which only memory had its learning rate
-varied, and that choice was made on test accuracy.  Treat them as indicative.
+```bash
+# Build the cache once (resumes automatically if interrupted).
+python experiments/build_mobilenet_cache.py
 
-Synthetic, 5 seeds, every method at lr 1e-3 (chance 0.333):
+# Show available named sets.
+python experiments/run_dogs_benchmark.py --list-variants
 
-| Method | Accuracy | Trainable params |
-| --- | --- | --- |
-| base | 0.468 | 0 |
-| head | 0.543 | 51 |
-| lora | 0.856 | 219 |
-| film | 0.948 | 755 |
-| gate (MLP) | 0.941 | 517 |
-| memory | 0.675 | 339 |
-| full | 0.959 | 931 |
+# Fast smoke test: 3 variants.
+python experiments/run_dogs_benchmark.py --set quick --folds 1
 
-Memory-only sweep, 3 seeds: at lr 1e-3 memory scores 0.63-0.66, at lr 1e-2 it
-scores 0.93-0.94 for every `slot_noise` tried (0, 0.1, 0.5), so the learning
-rate mattered and `slot_noise` did not, within seed noise.
+# Recommended comparison set, full 3 folds.
+python experiments/run_dogs_benchmark.py --set best
 
-MNIST (rotated digits), 2 seeds, 5 epochs, lr 1e-3 except where noted:
+# Rebuild report/CSV/manifest from completed folds (no training).
+python experiments/run_dogs_benchmark.py --finalize-only
 
-| Method | Accuracy | Trainable params |
-| --- | --- | --- |
-| base | 0.365 | 0 |
-| head | 0.522 | 650 |
-| lora | 0.662 | 4,298 |
-| gate (MLP) | 0.671 | 15,138 |
-| memory | 0.560 | 10,610 |
-| memory (lr 1e-2, slot_noise 0.1) | 0.709 | 10,610 |
-| film | 0.854 | 201,610 |
-| full | 0.877 | 109,386 |
+# Multi-seed robustness diagnostic.
+python experiments/check_overfit.py --set best --tag best
+```
 
-What these runs do and do not show:
+All runs are checkpointed in `results/dogs_benchmark.partial.csv`. Use
+`--variants name1,name2` to override a set, or `--finalize-only` to assemble
+the final tables without retraining.
 
-- A plain gate MLP and FiLM both work well on the synthetic task.  Memory
-  gating matches them only after its learning rate is raised; baselines were not
-  re-tuned at that rate, so there is no evidence yet that memory beats them.
-- `collapse()` averages the gates over a calibration set and loses most of the
-  gain (about 0.55 on synthetic, 0.57 on MNIST for memory).  `collapse_slots()`
-  recovers most of it (about 0.88-0.89 synthetic, 0.70 MNIST) but deploys one
-  model per slot plus a router, not a single plain model.
-- Slots only partly track the domain: routing purity was 0.41-0.66 against a
-  chance level of 0.25.
-- All experiments are synthetic or rotated MNIST, use tiny MLPs, and use few
-  seeds; parameter counts are not matched (FiLM on MNIST is far larger).
+The benchmark reports accuracy, top-5, macro F1, log loss, ECE, parameter
+counts, and runtime. The headline result is `mlp_memview_proto_scaled_mdrop`
+(0.4688 accuracy, 3-fold): prototype memory biases the three view logits before
+classification, with a learned memory-bias scale and light memory dropout.
+Caution: this newest variant has 3-fold evidence only. The validated baseline
+`mlp_memview_proto` has 9/9 wins over `mlp_highdrop` across seeds 7/13/42
+(paired gain +0.00381, approx. 95% CI [+0.00126, +0.00637]).
 
-## Caveats
+Reports:
 
-This is a research/engineering prototype.  The memory gating is motivated by
-contextual modulation ideas, but no paper claims are made here.  The results
-above are preliminary; finish the tuned comparison, add seeds, and match
-parameter counts before making claims.
+* `results/result_report.md` - headline benchmark table
+* `results/better_architecture.md` - memory-gated view attention result
+* `results/overfit_check.md` - multi-seed robustness/train-val gap
+* `results/reproducibility_manifest.json` - seeds, folds, hashes, configs
+
+The legacy VGG cache (`dogs_vgg_cache/`) is preserved but no longer used by the
+headline benchmark.
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+Tests cover config round trips, all memory kinds, identity starts, exact
+collapse, scale-layer preservation, metric sanity, and the convenience API.
+
+## Design constraints
+
+* Research novelty prioritized over squeezing out a few accuracy points.
+* No paper claims; memory gating is an engineering mechanism under test.
+* CPU-only runs are bounded; every reported number has a runtime attached.
+* Heavy dependencies (`torch`, `torchvision`, `kagglehub`) are optional extras.

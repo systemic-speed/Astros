@@ -1,5 +1,6 @@
 # project files
 dogs_vgg_cache/
+dogs_mobilenet_cache/
 
 
 # Byte-compiled / optimized / DLL files
