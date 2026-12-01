@@ -63,7 +63,7 @@ print(list_memory_kinds())  # ('gate', 'slot', 'prototype', 'ema', 'cross')
 | --- | --- |
 | `gate` | Plain MLP gate, no memory bank. |
 | `slot` | Softmax attention over learned random keys. |
-| `prototype` | Keys initialized from supplied data prototypes. |
+| `prototype` | Keys initialized from supplied data prototypes (`prototypes=` is required). |
 | `ema` | Keys are a running EMA of context embeddings. |
 | `cross` | Query attends over an explicit `(tokens, features)` tensor. |
 
@@ -85,18 +85,29 @@ with `hidden`, not raw token width.
 
 Memory regularizers: `none`, `orth`, `orth_entropy`, `contrast`.
 
+Prototypes must match the width of the query context. With `ctx="input"` that is
+the pooled feature width; with the default `ctx="both"` it is twice that, so
+`ctx="input"` is the simpler choice for `prototype` memory.
+
+Context modes: `input`, `prev`, `both`, `grid`, `all`. The old `external` mode
+was removed because it could not be used.
+
 ## Calibration check
 
 ```python
-from cytos import classification_metrics, temperature_scaled_metrics
+from cytos import classification_metrics, fit_temperature, temperature_scaled_metrics
 
-metrics = classification_metrics(y_val, logits, n_classes=120)
-calibration = temperature_scaled_metrics(y_val, logits)
+temp = fit_temperature(logits_cal, y_cal)  # calibration split only
+metrics = classification_metrics(y_test, logits_test, n_classes=120)
+calibration = temperature_scaled_metrics(y_test, logits_test, temp)
 print(metrics["ece"], calibration["ece_scaled"])
 ```
 
-`temperature_scaled_metrics` is a diagnostic: fit temperature on a held-out
-calibration split before using it in production.
+Fit the temperature on a split that is not used for scoring. Fitting and scoring
+on the same split gives optimistic calibration numbers.
+
+With several memory adapters, `routing(model, x, index=i)` selects which router
+to read; `index=0` is the first memory router in model order.
 
 ## Stanford Dogs benchmark
 

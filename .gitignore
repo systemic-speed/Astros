@@ -2,6 +2,14 @@
 dogs_vgg_cache/
 dogs_mobilenet_cache/
 
+# LaTeX build artifacts
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out
+paper/*.pdf
+paper/*.synctex.gz
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

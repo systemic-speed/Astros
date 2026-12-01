@@ -1,0 +1,133 @@
+---
+title: "AstroMod: Astrocyte-Inspired Memory-Gated View Attention and Foldable Hidden-Layer Modulation"
+bibliography: references.bib
+date: "2026-12-01"
+format:
+  typst:
+    columns: 2
+    fontsize: 10pt
+    margin:
+      x: 0.75in
+      y: 0.75in
+abstract: |
+  Artificial intelligence began by borrowing from the human visual cortex. The perceptron (Rosenblatt, 1958) and the convolutional network (LeCun et al., 1989) were modeled on neurons, synapses and how the human brain processes data. The field then moved toward more abstract mathematics, with recurrent networks and Transformers (Hochreiter and Schmidhuber, 1997; Vaswani et al., 2017). Throughout that shift, one cell type rarely appeared in the models: astrocytes, which sense and regulate synapses over longer timescales (Perea et al., 2009; Kozachkov et al., 2023). We ask whether a small astrocyte-inspired control loop helps a classifier. Memory-gated view attention keeps a bank of slots seeded from class prototypes, and uses it to decide how much each augmented view counts for each image. AstroMod adds a hidden-layer adapter that starts as a no-op. On cached Stanford Dogs features (120 breeds, three views, stratified 3-fold cross-validation), the prototype-gated model reaches 0.4678 accuracy, against 0.4640 for a regularization-matched MLP. The gain is small but consistent: +0.38 points, with 9 of 9 fold wins across three seeds. It costs slightly worse calibration and a wider train-validation gap. Folding gates into linear weights is exact only for fixed gates.
+---
+
+## 1. Introduction and Design Motivation
+
+- **The core bottleneck:** Multi-view classification pipelines aggregate augmented feature descriptors (V=3: base, flip, crop). Uniform mean pooling treats noisy crops the same as clean views, while sample-local view attention lacks global context.
+
+- **Biological motivation:** Astrocytes wrap around many synapses in a *tripartite synapse*. They integrate slower contextual signals across neuronal ensembles and modulate synaptic efficacy without replacing fast forward signaling [@perea2009tripartite; @kozachkov2022building].
+
+- **Design goals:**
+
+  1.  **Global context at O(M) cost per sample:** Condition local view weights on dataset-level prototypes, without token-to-token self-attention [@vaswani2017attention].
+  2.  **Leakage-free prototype keys:** Build memory keys from training-fold class prototypes only [@snell2017prototypical].
+  3.  **Safe adaptation:** Start as an identity mapping, and fold static gates back into the linear layer at inference time [@hu2022lora].
+
+## 2. Background and Related Work
+
+- **Multi-view attention pooling:** Uniform pooling is contrasted with attention-based multiple-instance pooling [@ilse2018attention] and latent-slot cross-attention [@jaegle2021perceiver].
+- **Feature-wise conditioning:** AstroMod's gating is compared with Feature-wise Linear Modulation (FiLM) [@perez2018film].
+- **Re-parameterizable adaptation:** Identity initialization and weight folding are compared with Low-Rank Adaptation (LoRA) [@hu2022lora].
+
+## 3. Architecture and Formulation
+
+### 3.1 Setup and Notation
+
+Let $X \in \mathbb{R}^{N \times V \times D}$ be cached multi-view descriptors with $V = 3$ views (base, horizontal flip, random crop) and $D \in \mathbb{N}$. Each image has a label $y \in \{1, \dots, C\}$ (for the Stanford Dogs dataset [@khosla2011stanforddogs], $C = 120$). Individual view vectors are $x_v \in \mathbb{R}^{D}$.
+
+### 3.2 Baseline and Learned View Attention
+
+**Mean-pool baseline.** With $\bar{x} = \frac{1}{V}\sum_{v=1}^{V} x_v$:
+
+$$
+h = \mathrm{Dropout}\big(\mathrm{ReLU}(W_f \bar{x} + b_f)\big), \qquad \hat{y} = W_o h + b_o
+$$
+
+**Learned view attention.** Following gated set pooling [@ilse2018attention], each view gets an independent score:
+
+$$
+e_v = w_s^\top \mathrm{ReLU}(W_s x_v + b_s), \qquad \alpha = \mathrm{softmax}(e), \qquad \tilde{x} = \sum_{v=1}^{V} \alpha_v x_v
+$$
+
+### 3.3 Memory-Gated View Attention
+
+The memory bank has $M$ keys $K \in \mathbb{R}^{M \times d}$ and value matrix $V_{\text{mem}} \in \mathbb{R}^{M \times V}$. The keys are chosen by k-means++ over the query-projected training-fold class prototypes. Prototypes come from training labels only, inside each fold. The query is $q = \phi\big(\frac{1}{V}\sum_v x_v\big)$, where $\phi$ is a dense ReLU projection to $d$ dimensions. Slot weights and a per-view bias are:
+
+$$
+w = \mathrm{softmax}\!\left(\frac{q K^\top}{\sqrt{d}\,\tau}\right), \qquad b = w\, V_{\text{mem}} \in \mathbb{R}^{V}
+$$
+
+Here $\tau$ is a temperature. The retrieved bias is added to the view scores before normalization:
+
+$$
+\alpha = \mathrm{softmax}(e + b), \qquad \tilde{x} = \sum_{v=1}^{V} \alpha_v x_v
+$$
+
+### 3.4 Hidden-Layer AstroMod
+
+AstroMod wraps a linear layer $z = W x + b_0$ with context-conditioned gates. Input gates $a$ scale the input features. Output gates $b$ scale the pre-activation, and a shift $s$ is added to it:
+
+$$
+{z'} = \sigma\big(b \odot (W (a \odot x)) + b_0 + s\big)
+$$
+
+The gates are $a = 2\,\mathrm{sigmoid}(\cdot)$ and $b = 2\,\mathrm{sigmoid}(\cdot)$, and $s$ is unbounded. Gates can also be placed after the activation (`where="outputs"`). Those gates cannot be folded into the weights and stay as a fixed scale layer.
+
+## 4. Architectural Properties and Deployment
+
+### 4.1 Identity Initialization and Stability
+
+- **No-op start:** Gate heads are zero-initialized. Then $a = b = 2\,\mathrm{sigmoid}(0) = 1$ and $s = 0$, so ${z'} = \sigma(z)$ at step zero. The untrained adapter matches the base network up to numerical tolerance. The tests check this with an absolute tolerance of $2 \times 10^{-3}$.
+- **Slot collapse:** Auxiliary regularizers (key orthogonality, slot-usage entropy, and a contrastive term) discourage all inputs from using a single slot.
+
+### 4.2 Gate Folding
+
+For a fixed gate $(\bar{a}, \bar{b}, \bar{s})$, the input and output scaling and the shift fold into the linear layer:
+
+$$
+W_{\text{folded}} = \mathrm{diag}(\bar{b})\, W\, \mathrm{diag}(\bar{a}), \qquad b_{\text{folded}} = b_0 + \bar{s}
+$$
+
+This is exact for a fixed gate. Two cases are not exact:
+
+- **Per-example gates:** Gates that vary per sample cannot fold into one static matrix. `collapse(..., fold="exact")` uses a single calibration example, so it is exact only for that example. `fold="average"` averages the gates over a calibration set and is an approximation.
+- **Output-side gates:** `where="outputs"` keeps one extra element-wise scale after the activation.
+
+The memory-gated view attention model has no folding path. Its retrieval depends on each sample, so it stays a run-time computation.
+
+### 4.3 Cost per Sample
+
+| Mechanism | Extra inference cost | Extra parameters | Global dataset priors |
+|-----------------|------------------|--------------------|-----------------|
+| Mean pooling | $O(VD)$ | 0 | No |
+| Learned view attention | $O(VDd)$ | $O(Dd)$ | No |
+| Memory-gated view attention | $O(Dd + Md + MV)$ | $O(Dd + Md + MV)$ | Yes (prototype bank) |
+| Folded AstroMod layer (fixed gates) | 0 | 0 | Absorbed |
+| Full self-attention over $N$ tokens | $O(N^2 D)$ | $O(D^2)$ | Implicit only |
+
+The memory-gated view attention row counts the query projection, the key dot products, and the value mix. The table is an analytic estimate, not a latency measurement. The benchmark records training seconds per fold, and it does not measure inference latency.
+
+## 5. Evaluation Protocol and Results
+
+**Protocol.** Stratified 3-fold cross-validation on the cached 80% subset (16,464 images). Metrics are top-1 and top-5 accuracy, macro-F1, log loss, and expected calibration error (ECE) [@guo2017calibration]. Results are paired by seed and fold, and win counts are reported. Prototype keys are rebuilt inside each fold from training labels.
+
+**Multi-seed check.** Seeds 7, 13 and 42, each over 3 folds:
+
+| Variant             | Mean accuracy | Std    |
+|---------------------|---------------|--------|
+| `mlp_highdrop`      | 0.4640        | 0.0062 |
+| `mlp_viewattn`      | 0.4665        | 0.0075 |
+| `mlp_memview_proto` | 0.4678        | 0.0071 |
+
+Paired comparisons for `mlp_memview_proto`:
+
+- Versus `mlp_highdrop`: +0.00381 accuracy, 9 of 9 wins, approximate 95% CI \[+0.00126, +0.00637\].
+- Versus `mlp_viewattn`: +0.00137 accuracy, 6 of 9 wins, approximate 95% CI \[+0.00009, +0.00264\].
+
+**Trade-offs.** On seed 42, ECE is 0.0182 for the memory model, against 0.0176 for `mlp_highdrop` and 0.0144 for `mlp_viewattn`. The mean train-validation gap is 0.1412, against 0.1254 for the plain MLP. Adding a second AstroMod memory layer to the classifier hidden stack was both slower and less accurate (0.4630). The useful memory location is the view mixer.
+
+**Future work.** Test whether the gain holds on other datasets, and test end-to-end training of the backbone.
+
+The full reports are in `results/`: `result_report.md`, `better_architecture.md`, `overfit_check.md`, and `reproducibility_manifest.json`.

@@ -116,13 +116,17 @@ class MemoryRouter(layers.Layer):
         self.token_head.build(projected_shape)
 
     def _build_bank(self) -> None:
-        if self.spec.kind == "prototype" and self.spec.prototypes is not None:
+        if self.spec.kind == "prototype":
+            context_dim = int(self.query.kernel.shape[0]) #type: ignore
+            if self.spec.prototypes.shape[-1] != context_dim: #type: ignore
+                raise ValueError(
+                    f"prototypes have {self.spec.prototypes.shape[-1]} features but the " #type: ignore
+                    f"context has {context_dim}; the context width depends on ctx "
+                    "(ctx='input' is the simplest match for prototypes)")
             protos = ops.convert_to_tensor(self.spec.prototypes)
             projected = self.query(protos)
             keys = _kmeans_plus_plus(_array(projected), self.spec.slots)
             initializer = k.initializers.Constant(keys) #type: ignore
-        elif self.spec.kind == "slot":
-            initializer = k.initializers.GlorotUniform()
         else:
             initializer = k.initializers.GlorotUniform()
 

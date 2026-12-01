@@ -1,0 +1,213 @@
+---
+title: "AstroMod: Memory-Gated View Attention for Parameter-Efficient Adaptation"
+author:
+  - name: "Gautham Kaarthik"
+    affiliation: "Independent Researcher"
+    email: "kaarthikgautham@gmail.com"
+date: "2026-12-01"
+abstract: |
+  Early artificial intelligence drew heavily from the human visual cortex, inspiring foundational architectures such as the Multi-Layer Perceptron (MLP; Rosenblatt, 1958) and the Convolutional Neural Network (CNN; LeCun et al., 1989). While subsequent sequence models—including RNNs, LSTMs (Hochreiter & Schmidhuber, 1997), GRUs, and Transformers (Vaswani et al., 2017)—shifted toward more abstract mathematical formulations, modern neuroscience highlights an equally critical, non-neuronal system in the brain: astrocytes. Rather than merely providing structural support, astrocytes actively regulate computation by promoting or suppressing specific neural pathways over longer contextual timescales.
+  
+  Conventional parameter-efficient adaptation methods, such as LoRA (Hu et al., 2021) and FiLM (Perez et al., 2018), rely on dense matrix operations or per-feature affine transformations to modulate neural network weights. In this work, we introduce an astrocyte-inspired adaptation mechanism that attaches a lightweight, context-aware control module alongside a frozen backbone network. By observing incoming activations and maintaining slow contextual memory, this module dynamically gates neural pathways on the fly—achieving efficient, input-conditioned adaptation without heavy weight-matrix updates.
+  
+keywords:
+  - parameter-efficient adaptation
+  - multi-view learning
+  - memory routing
+  - model calibration
+  - astrocytes
+format:
+  pdf:
+    document-class: article
+    fontsize: 11pt
+    geometry: margin=1in
+    toc: false
+    include-in-header:
+      - text: |
+          \setlength{\emergencystretch}{2em}
+  html:
+    toc: true
+bibliography: references.bib
+execute:
+  echo: false
+---
+
+## 1. Introduction
+
+**\[TODO: 2--3 paragraphs.\]** Motivate the problem:
+
+- Why adapt a frozen vision backbone instead of fine-tuning everything?
+- Why does pooling multiple augmented views matter?
+- Why is a small but statistically supported head-only gain useful?
+
+**\[TODO: Contributions.\]** Rewrite these as specific claims once numbers are final:
+
+1.  A clean context-gated memory adapter with identity initialization.
+2.  A memory-gated view mixer that conditions view selection on class prototypes.
+3.  A reproducible benchmark with paired multi-seed robustness checks.
+
+## 2. Background and Related Work
+
+**\[TODO: Organize into 3--4 short paragraphs.\]**
+
+- Parameter-efficient adaptation and re-parameterizable modules [@hu2022lora].
+- Attention pooling over sets or multiple instances [@ilse2018attention].
+- Prototype-based conditioning [@snell2017prototypical].
+- Feature-wise conditioning [@perez2018film] and large-capacity attention [@jaegle2021perceiver; @vaswani2017attention].
+- Calibration and temperature scaling [@guo2017calibration].
+
+## 3. Method
+
+### 3.1 Problem setup
+
+Let $X \in \mathbb{R}^{N \times V \times D}$ denote cached multi-view feature descriptors with $V = 3$ views per image and $D = 1152$, paired with labels $y \in \{1,\ldots,C\}$ for $C = 120$ classes. The views are base, horizontal flip, and 90% center crop. **\[TODO: state the exact pooling used to obtain each descriptor.\]**
+
+<!-- ![Architecture overview.](figures/architecture.png){#fig-architecture width=80%} -->
+
+### 3.2 Context-gated modulation
+
+A frozen linear layer with weights $W$ is wrapped with an input gate $g_{\mathrm{in}}$, an output gate $g_{\mathrm{out}}$, and an additive shift $\Delta$:
+
+$$
+h = \phi\!\left((g_{\mathrm{in}} \odot Wx) + \Delta\right),
+\qquad
+y = g_{\mathrm{out}} \odot h,
+$$
+
+where $\phi$ is the original activation. Gates are initialized so that the adapter is an exact copy of the frozen model at step zero.
+
+**\[TODO: State whether** $g_{\mathrm{out}}$ is applied before or after the activation for each reported variant, and why that matters for collapse.\]
+
+### 3.3 Memory router
+
+A context vector $c$ is projected to a query $q = E_\theta(c)$. A bank of $M$ keys $K$ and values $V$ produces retrieval weights
+
+$$
+\alpha = \operatorname{softmax}\!\left(\frac{qK^\top}{\sqrt{d}\,\tau}\right),
+\qquad
+z = \alpha V,
+$$
+
+where $\tau$ is temperature and $d$ is hidden width. The retrieved vector $z$ is split into modulation signals. **\[TODO: specify the memory kind: gate, slot, prototype, ema, or cross.\]**
+
+Memory keys may be initialized from training-fold class prototypes:
+
+$$
+p_c = \frac{1}{|I_c|}\sum_{i \in I_c} \bar{x}_i,
+$$
+
+where $I_c$ contains only training examples of class $c$. **\[TODO: explain how this prevents validation leakage.\]**
+
+### 3.4 Memory-gated view attention
+
+A scorer produces local view logits $e_v$. The router adds a memory bias $r_v$ before softmax:
+
+$$
+e_v = w_s^\top \operatorname{ReLU}(W_s x_v + b_s),
+$$
+
+$$
+a_v = \frac{\exp(e_v + r_v)}
+           {\sum_{u=1}^{V} \exp(e_u + r_u)},
+\qquad
+\bar{x} = \sum_{v=1}^{V} a_v x_v.
+$$
+
+The pooled descriptor $\bar{x}$ is passed to the classifier head. The proposed variant adds a learned scale on $r$ and light dropout on the memory signal. **\[TODO: state the dropout rate and scale initialization.\]**
+
+### 3.5 Collapse for deployment
+
+After training, gates are folded into ordinary layers for inference. With `fold = exact`, one calibration example defines the gates; with `fold = average`, gates are averaged over a calibration set. Post-activation output gates are kept as fixed scaling layers.
+
+**\[TODO: report collapse-equivalence error if available.\]**
+
+### 3.6 Complexity
+
+| Mechanism | Routing / compute | Extra inference params | Dataset priors |
+|:----------------|:----------------|:-------------------|:----------------|
+| Mean pooling | $O(V \cdot D)$ | 0 | No |
+| Full self-attention | $O(N^2 \cdot D)$ | $O(D^2)$ | Implicit only |
+| Memory-gated view attention | $O(Md + VD)$ | $O(M(d+V))$ | Yes |
+| Folded AstroMod layer | $O(D_{\text{in}}D_{\text{out}})$ | 0 post-fold | Absorbed |
+
+: Complexity summary. **\[TODO: verify against final reported parameter counts.\]**
+
+## 4. Experimental Setup
+
+### 4.1 Data and backbone
+
+We use the cached 80% Stanford Dogs subset with 16,464 images and 120 classes. Each image has three MobileNetV3-Small descriptors at $128 \times 128$ pixels. **\[TODO: add dataset URL, license, and exact feature-cache hash.\]**
+
+### 4.2 Splits, training, and metrics
+
+Stratified 3-fold cross-validation is used with seed 42. Models train for at most 12 epochs with batch size 512, AdamW learning rate $10^{-3}$, early-stopping patience 3, and plateau learning-rate reduction.
+
+Metrics: accuracy, top-5 accuracy, macro F1, log loss, and expected calibration error (ECE). **\[TODO: state weight decay, dropout, augmentation, and prototype settings for each variant.\]**
+
+### 4.3 Baselines and variants
+
+- `linear`: linear classifier on mean-pooled views.
+- `mlp_highdrop`: regularization-matched plain MLP.
+- `mlp_viewattn`: plain learned view attention.
+- `mlp_memview_proto`: prototype-memory-gated view attention.
+- `mlp_memview_proto_scaled_mdrop`: proposed variant with learned memory-bias scale and memory dropout.
+
+**\[TODO: explain which comparisons isolate memory and which isolate view attention.\]**
+
+## 5. Results
+
+### 5.1 Headline comparison
+
+Fill from `results/dogs_benchmark_summary.csv` or `results/result_report.md`. Values are mean $\pm$ standard deviation over three folds.
+
+| Variant                          | Accuracy | Top-5 | Macro F1 | Log loss |  ECE |
+|:---------------------------------|---------:|------:|---------:|---------:|-----:|
+| `mlp_highdrop`                   |     TODO |  TODO |     TODO |     TODO | TODO |
+| `mlp_viewattn`                   |     TODO |  TODO |     TODO |     TODO | TODO |
+| `mlp_memview_proto`              |     TODO |  TODO |     TODO |     TODO | TODO |
+| `mlp_memview_proto_scaled_mdrop` |     TODO |  TODO |     TODO |     TODO | TODO |
+
+: Headline benchmark. **\[TODO: describe the best result.\]**
+
+[**TODO: 1--2 paragraphs interpreting @tbl-headline. Avoid claiming statistical significance from the 3-fold run alone.**]
+
+### 5.2 Multi-seed robustness
+
+Fill from `results/overfit_check.md`.
+
+| Comparison                  | Mean gain | Wins | Approx. 95% CI |
+|:----------------------------|----------:|-----:|:---------------|
+| proposed vs. plain MLP      |      TODO | TODO | TODO           |
+| proposed vs. view attention |      TODO | TODO | TODO           |
+
+: Paired multi-seed comparison. **\[TODO: include train--validation gap.\]**
+
+**\[TODO: state whether the confidence interval excludes zero and what that supports.\]**
+
+### 5.3 Ablations and calibration
+
+**\[TODO: summarize memory kinds, regularizers, hidden-layer placement, and temperature-scaling diagnostics. State which negative results matter.\]**
+
+## 6. Discussion
+
+**\[TODO: explain why memory helps at the view mixer but not at the hidden classifier layer. Discuss the accuracy/calibration trade-off.\]**
+
+## 7. Limitations and Threats to Validity
+
+- Single dataset and frozen backbone.
+- Limited number of seeds/folds for the newest variant.
+- Calibration is worse for the accuracy-best variant.
+- Head-only benchmark; no end-to-end fine-tuning.
+- **\[TODO: add any other threats.\]**
+
+## 8. Conclusion
+
+**\[TODO: one paragraph with the final claim. Be precise about what was shown and what remains open.\]**
+
+## Reproducibility
+
+Code: `cytos/`. Benchmark: `experiments/`. Tests: `python -m pytest -q`. Headline run: `python experiments/run_dogs_benchmark.py --set best`. Exact fold indices, configs, cache hashes, and versions are in `results/reproducibility_manifest.json`.
+
+**\[TODO: add public repository URL and permanent archive ID.\]**
+
+## References

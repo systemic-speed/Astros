@@ -94,8 +94,6 @@ def _context(mode: str, inputs: Any, previous: Any, spec: AdaptSpec) -> Any:
     if mode == "all":
         return ops.concatenate([grid(inputs, spec.grid_size),
                                 pool(previous, spec.pool_mode)], axis=-1)
-    if mode == "external":
-        return pool(inputs, spec.pool_mode)
     raise ValueError(f"unknown context {mode!r}")
 
 
@@ -105,7 +103,7 @@ def _functional(model: k.Model) -> k.Model:
     if not getattr(model, "inputs", None) or not getattr(model, "outputs", None):
         raise ValueError("subclassed models are not supported")
     if isinstance(model, k.Sequential):
-        return k.Model(inputs=model.inputs, outputs=model.outputs)
+        return k.Model(inputs=model.inputs[0], outputs=model.outputs)
     return model
 
 
@@ -407,8 +405,7 @@ def adapt(model: k.Model, spec: AdaptSpec | dict[str, Any]) -> k.Model:
             previous = args[0]
             if isinstance(previous, (list, tuple)):
                 raise ValueError("multi-input layers cannot be adapted")
-            source_tensor = external if spec.ctx == "external" else main_input
-            query_ctx = _context(spec.ctx, source_tensor, previous, spec)
+            query_ctx = _context(spec.ctx, main_input, previous, spec)
             if name not in astro:
                 original = originals[name]
                 kernel, bias = _kernel_bias(original)
@@ -600,21 +597,27 @@ def _astro_spec(model: k.Model) -> AdaptSpec:
     return AdaptSpec.from_dict(raw)
 
 
-def routing(model: k.Model, x: Any, batch_size: int = 256) -> np.ndarray:
-    """Retrieval weights ``(len(x), slots_or_tokens)`` of the first memory router."""
-    layer = next((l for l in model.layers
-                  if isinstance(l, AstroMod) and l.spec.memory.kind != "gate"), None)
-    if layer is None:
+def routing(model: k.Model, x: Any, batch_size: int = 256, index: int = 0) -> np.ndarray:
+    """Retrieval weights ``(len(x), slots_or_tokens)`` of the ``index``-th memory router.
+
+    Routers are counted in model order and ``gate`` adapters are skipped.
+    """
+    astro = [l for l in model.layers if isinstance(l, AstroMod)]
+    memory = [l for l in astro if l.spec.memory.kind != "gate"]
+    if not memory:
         raise ValueError("no memory router found in the model")
+    if not 0 <= index < len(memory):
+        raise ValueError(f"index {index} out of range for {len(memory)} memory routers")
+    layer = memory[index]
     values, counts = _context_arrays(model, x, batch_size)
-    first = values[:counts[0]]
-    ctx = first[0] if len(first) == 1 else first
+    ctx = _slice_contexts(values, counts)[astro.index(layer)]
     return _array(layer.router.attention(ctx))
 
 
-def collapse_slots(model: k.Model, pre: k.Model, x: Any, *, batch_size: int = 32):
+def collapse_slots(model: k.Model, pre: k.Model, x: Any, *, batch_size: int = 32,
+                   index: int = 0):
     """Hard-routing collapse: one plain model per top-routed memory slot."""
-    top = routing(model, x, batch_size).argmax(-1)
+    top = routing(model, x, batch_size, index).argmax(-1)
     models = {int(slot): collapse(model, pre, x[top == slot], batch_size=batch_size)
               for slot in np.unique(top) if np.any(top == slot)}
     if not models:
@@ -622,7 +625,7 @@ def collapse_slots(model: k.Model, pre: k.Model, x: Any, *, batch_size: int = 32
     fallback = models[int(np.bincount(top).argmax())]
 
     def predict(x_new: Any) -> np.ndarray:
-        slots = routing(model, x_new, batch_size).argmax(-1)
+        slots = routing(model, x_new, batch_size, index).argmax(-1)
         out = None
         for slot in np.unique(slots):
             rows = slots == slot

@@ -65,11 +65,11 @@ def expected_calibration_error(y_true: np.ndarray, logits: np.ndarray,
 
 def fit_temperature(logits: np.ndarray, y_true: np.ndarray,
                      grid_size: int = 200) -> float:
-    """Find a temperature T that minimizes log loss on the given split.
+    """Find a temperature T that minimizes log loss on a calibration split.
 
-    This is a simple post-hoc calibration diagnostic. It does not change
-    predictions/accuracy, only confidence calibration. Use on a validation split
-    (or report it as an optimistic diagnostic if fit on the same split).
+    Fit on held-out calibration data, then pass T to
+    :func:`temperature_scaled_metrics` for the evaluation split. Fitting and
+    scoring on the same split gives optimistic calibration numbers.
     """
     y = np.asarray(y_true, dtype="int64")
     values = np.asarray(logits, dtype="float64")
@@ -102,16 +102,15 @@ def classification_metrics(y_true: np.ndarray, logits: np.ndarray,
 
 
 def temperature_scaled_metrics(y_true: np.ndarray, logits: np.ndarray,
-                               n_classes: int | None = None) -> dict[str, float]:
-    """Compute calibration metrics after post-hoc temperature scaling.
+                               temperature: float) -> dict[str, float]:
+    """Calibration metrics after dividing logits by a given temperature.
 
-    Useful for debugging the known ECE weakness of memory-gated view attention.
+    Use a temperature from :func:`fit_temperature` fit on a different split.
     Accuracy/top-k/F1 are unchanged by scalar temperature scaling.
     """
-    temp = fit_temperature(logits, y_true)
-    scaled = np.asarray(logits, dtype="float64") / temp
+    scaled = np.asarray(logits, dtype="float64") / float(temperature)
     return {
-        "temperature": float(temp),
+        "temperature": float(temperature),
         "log_loss_scaled": log_loss(y_true, scaled),
         "ece_scaled": expected_calibration_error(y_true, scaled),
     }

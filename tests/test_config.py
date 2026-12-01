@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 
+import keras as k
 import numpy as np
 
-from _helpers import make_base
+from _helpers import make_base, make_data
 from cytos import AdaptSpec, AstroMod, MemorySpec, adapt
 
 
@@ -48,6 +51,30 @@ class ConfigTests(unittest.TestCase):
             AdaptSpec(outputs=0)
         with self.assertRaises(ValueError):
             AdaptSpec(outputs=3, demod=True, where="outputs")
+        with self.assertRaises(ValueError):
+            AdaptSpec(outputs=3, ctx="external")
+        with self.assertRaises(ValueError):
+            MemorySpec(kind="prototype")
+
+    def test_specs_with_prototypes_compare_by_value(self):
+        protos = np.ones((4, 8), dtype="float32")
+        spec = AdaptSpec(outputs=3, memory=MemorySpec(kind="prototype", prototypes=protos))
+        self.assertEqual(AdaptSpec.from_dict(spec.to_dict()), spec)
+        other = spec.with_(memory=spec.memory.with_(prototypes=protos * 2))
+        self.assertNotEqual(other, spec)
+
+    def test_keras_save_load_keeps_predictions(self):
+        x, y, _ = make_data(n=32)
+        spec = AdaptSpec(outputs=3, target="features", ctx="input",
+                         memory=MemorySpec(kind="slot", slots=3, hidden=8))
+        model = adapt(make_base(), spec)
+        model.fit(x, y, batch_size=16, epochs=1, verbose=0)
+        expected = model.predict(x, verbose=0)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "adapted.keras")
+            model.save(path)
+            loaded = k.models.load_model(path)
+        np.testing.assert_allclose(loaded.predict(x, verbose=0), expected, atol=1e-6)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ import numpy as np
 
 MemoryKind = Literal["gate", "slot", "prototype", "ema", "cross"]
 MemoryReg = Literal["none", "orth", "orth_entropy", "contrast"]
-ContextMode = Literal["input", "prev", "both", "grid", "all", "external"]
+ContextMode = Literal["input", "prev", "both", "grid", "all"]
 Task = Literal["classification", "regression", "multilabel"]
 Where = Literal["weights", "outputs"]
 Sides = Literal["b", "ab"]
@@ -17,7 +17,7 @@ PoolMode = Literal["mean", "meanmax"]
 
 MEMORY_KINDS: tuple[str, ...] = ("gate", "slot", "prototype", "ema", "cross")
 MEMORY_REGS: tuple[str, ...] = ("none", "orth", "orth_entropy", "contrast")
-CONTEXT_MODES: tuple[str, ...] = ("input", "prev", "both", "grid", "all", "external")
+CONTEXT_MODES: tuple[str, ...] = ("input", "prev", "both", "grid", "all")
 TASKS: tuple[str, ...] = ("classification", "regression", "multilabel")
 WHERE_MODES: tuple[str, ...] = ("weights", "outputs")
 SIDES: tuple[str, ...] = ("b", "ab")
@@ -69,13 +69,21 @@ class MemorySpec:
             raise ValueError("ema_decay must be in [0, 1)")
         if self.kind == "cross" and self.context_shape is None:
             raise ValueError("cross memory requires context_shape")
-        if self.kind == "prototype" and self.prototypes is not None:
+        if self.kind == "prototype":
+            if self.prototypes is None:
+                raise ValueError("prototype memory needs prototypes=... (e.g. class means)")
             prototypes = np.asarray(self.prototypes)
             if prototypes.ndim != 2:
                 raise ValueError("prototypes must be a 2-D array")
             object.__setattr__(self, "prototypes", prototypes.astype("float32"))
         if self.context_shape is not None:
             object.__setattr__(self, "context_shape", tuple(int(v) for v in self.context_shape))
+
+    def __eq__(self, other: object) -> bool:
+        # Compare dicts so ndarray prototypes don't make `==` ambiguous.
+        if not isinstance(other, MemorySpec):
+            return NotImplemented
+        return self.to_dict() == other.to_dict()
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-safe dictionary."""
@@ -155,10 +163,6 @@ class AdaptSpec:
         if self.demod and self.where != "weights":
             raise ValueError("demod requires where='weights'")
         object.__setattr__(self, "memory", MemorySpec.from_dict(self.memory))
-        if self.memory.kind == "cross" and self.ctx == "external":
-            raise ValueError("cross memory needs a query context; ctx='external' is ambiguous")
-        if self.ctx == "external" and self.memory.context_shape is None:
-            raise ValueError("ctx='external' requires memory.context_shape")
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-safe dictionary."""

@@ -41,7 +41,9 @@ def make_memory(
         payload.update(options)
         return MemorySpec.from_dict(payload)
 
-    kind = str(options.pop("kind", memory))
+    if "kind" in options:
+        raise ValueError("pass the memory kind as the first argument, not kind=")
+    kind = memory
     if kind not in MEMORY_PRESETS:
         raise ValueError(f"unknown memory preset {kind!r}; use {sorted(MEMORY_PRESETS)}")
 
